@@ -1,0 +1,54 @@
+# 1. Create Namespace
+kubectl create namespace nginx-proxy-demo
+
+# 2. Create Fargate Profile
+aws eks create-fargate-profile \
+  --cluster-name {eks-cluster-name} \
+  --fargate-profile-name nginx-proxy-demo \
+  --pod-execution-role-arn arn:aws:iam::{accountID}:role/{pod-execution-role} \
+  --subnets {subnetIDs} \
+  --selectors namespace=nginx-proxy-demo \
+  --region {regionID}
+
+#  check fp
+aws eks describe-fargate-profile \
+  --cluster-name eks-test-nginx-controller \
+  --fargate-profile-name nginx-proxy-demo \
+  --region eu-west-2
+
+
+#   Deploy Two Test Apps
+# nginx-test-app1
+kubectl apply -f app1.yaml
+
+kubectl get pods -n nginx-proxy-demo -l app=app1
+kubectl get svc -n nginx-proxy-demo app1
+
+# nginx-test-app2
+kubectl apply -f app2.yaml
+
+kubectl get pods -n nginx-proxy-demo -l app=app2
+kubectl get svc -n nginx-proxy-demo app2
+
+
+# 4. Deploy the NGINX proxy (routes on header release:app1 or release:app2 or default:app1)
+kubectl apply -f nginx-proxy-config.yaml
+kubectl get configmap -n nginx-proxy-demo nginx-proxy-config
+
+# Proxy Deployment and Service
+kubectl apply -f nginx-proxy.yaml
+
+kubectl get pods -n nginx-proxy-demo -l app=nginx-proxy
+kubectl get svc -n nginx-proxy-demo nginx-proxy
+
+# 5. Expose proxy via ALB (AWS Load Balancer Controller)
+kubectl apply -f nginx-proxy-ingress.yaml
+kubectl get ingress -n nginx-proxy-demo nginx-proxy-ingress
+
+# verify
+curl -H "release:app1" {alb-dns-fqdn}
+curl -H "release:app2" {alb-dns-fqdn}
+curl http://{alb-dns-fqdn}
+
+# troubleshooting - check pod logs
+$ kubectl logs nginx-proxy-{pod-name} -n nginx-proxy-demo
